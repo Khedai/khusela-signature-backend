@@ -851,7 +851,9 @@ app.get('/api/admin/submissions/:id/recording',requireAdmin,wrap(async(req,res)=
 // delivery path is configured, the office pushes a backed-up report out from
 // here instead of asking the consultant to resubmit from the PWA.
 app.post('/api/admin/submissions/:id/resend',requireAdmin,wrap(async(req,res)=>{
- const row=await get('SELECT id,filename,applicant,id_number,signer_label,app_date,reply_to,content FROM submissions WHERE id=?',[req.params.id]);
+ // The recording is carried along too: a replayed application must be the same
+ // evidence bundle the consultant submitted, not a PDF with the voice note lost.
+ const row=await get('SELECT id,filename,applicant,id_number,signer_label,app_date,reply_to,content,recording_name,recording_content FROM submissions WHERE id=?',[req.params.id]);
  if(!row) return res.status(404).json({error:'Submission not found'});
  if(!mailConfigured()) return res.status(503).json({error:'email_not_configured',message:'No delivery is configured yet (mailbox, Brevo or Formspree), so nothing was emailed.'});
  const bytes=row.content;
@@ -866,6 +868,11 @@ app.post('/api/admin/submissions/:id/resend',requireAdmin,wrap(async(req,res)=>{
    date:row.app_date,
    replyTo:row.reply_to,
    downloadUrl:submissionDownloadUrl(row.id),
+   recording:row.recording_content?{
+    filename:row.recording_name||'call-recording.mp3',
+    buffer:Buffer.from(row.recording_content),
+    url:submissionRecordingDownloadUrl(row.id),
+   }:null,
   });
   await run('UPDATE submissions SET email_status=?,email_error=NULL,message_id=?,accepted=? WHERE id=?',['sent',out.messageId||null,(out.accepted||[]).join(', '),row.id]);
   console.log(`Submission ${row.id} re-emailed (message ${out.messageId||'?'}, accepted by ${out.accepted.join(', ')||'nobody'})`);
